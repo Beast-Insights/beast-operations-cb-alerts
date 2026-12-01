@@ -31,4 +31,4 @@ export interface DisputelessDetail {
 }
 
 export type DisputelessAgentRow = AgentRow & { detail: DisputelessDetail };
-export type DisputelessScrapersResponse = Omit<ScrapersResponse, 'rows'> & { rows: DisputelessAgentRow[] };
+export type DisputelessScrapersResponse = Omit<ScrapersResponse, 'rows'> & { rows: DisputelessAgentRow[]; source?: string };

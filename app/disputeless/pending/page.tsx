@@ -91,7 +91,7 @@ export default function PendingScrapersPage() {
       <div className="flex items-center justify-between">
         <p className="text-xs text-gray-500 dark:text-gray-500">
           {s.total} MIDs in the master sheet • {s.not_built} still need a scraper • Last refreshed{' '}
-          {formatRelative(lastFetched)} • Auto-refresh every 2 min
+          {formatRelative(lastFetched)} • Auto-refresh every 2 min • Source: {data.source}
         </p>
         <RefreshButton refreshing={refreshing} onClick={() => void fetchData(true)} />
       </div>

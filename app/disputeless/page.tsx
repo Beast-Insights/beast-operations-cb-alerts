@@ -56,6 +56,7 @@ export default function OverviewPage() {
       <div className="flex items-center justify-between">
         <p className="text-xs text-gray-500 dark:text-gray-500">
           Last refreshed {formatRelative(lastFetched)} • Auto-refresh every 60s
+          {(data as { source?: string }).source && <> • Source: {(data as { source?: string }).source}</>}
         </p>
         <RefreshButton refreshing={refreshing} onClick={() => void fetchData(true)} />
       </div>

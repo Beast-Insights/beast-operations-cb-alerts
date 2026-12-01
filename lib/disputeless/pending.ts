@@ -1,12 +1,12 @@
 /**
  * "Pending scrapers": every MID in the master Google Sheet, matched against what the
- * Disputeless scrapers actually did (public.disputeless_scrapper_logs, via public.mid).
+ * Disputeless scrapers actually did (disputeless_scrapper_logs, via mid; database/schema discovered, see db.ts).
  *
  *   running   latest scrape = success / no_data
  *   failing   latest scrape = failed            (scraper exists but is broken)
  *   not_built latest scrape = skipped, or never scraped, or the MID isn't in the platform
  */
-import { disputelessQuery } from './db'
+import { disputelessQuery, getDisputelessSource } from './db'
 import { readSheetMids, type SheetMid } from './sheet'
 
 export type ScraperState = 'running' | 'failing' | 'not_built'
@@ -32,6 +32,8 @@ export interface PendingRow extends SheetMid {
 
 export interface PendingResponse {
   generated_at_utc: string
+  /** database (schemas) the scrape logs were read from */
+  source: string
   /** things to look at in the sheet (skipped tab, odd Merchant ID ...) */
   warnings: string[]
   rows: PendingRow[]
@@ -85,13 +87,13 @@ export async function getPending(refresh = false): Promise<PendingResponse> {
   if (!refresh && cache && Date.now() - cache.at < CACHE_MS) return cache.data
 
   const { mids: sheet, warnings } = await readSheetMids()
-  const db = await disputelessQuery<DbRow>(`
+  const db = await disputelessQuery<DbRow>((t) => `
     SELECT m.processor_mid, m.mid_number, m.descriptor,
            l.status, l.skip_reason, l.error_message, l.login_outcome, l.executed_at
-    FROM public.mid m
+    FROM ${t.mid} m
     LEFT JOIN LATERAL (
       SELECT status, skip_reason, error_message, login_outcome, executed_at
-      FROM public.disputeless_scrapper_logs
+      FROM ${t.logs}
       WHERE mid_id = m.id
       ORDER BY executed_at DESC, id DESC
       LIMIT 1
@@ -149,6 +151,7 @@ export async function getPending(refresh = false): Promise<PendingResponse> {
   const clients = Array.from(new Set(rows.map((r) => r.client))).sort()
   const data: PendingResponse = {
     generated_at_utc: new Date().toISOString(),
+    source: (await getDisputelessSource()).label,
     warnings,
     rows,
     summary: {

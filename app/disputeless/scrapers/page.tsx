@@ -97,6 +97,7 @@ export default function ScrapersPage() {
       <div className="flex items-center justify-between">
         <p className="text-xs text-gray-500 dark:text-gray-500">
           {data.rows.length} scrapers • {issues} with issues • Last refreshed {formatRelative(lastFetched)} • Auto-refresh every 60s
+          {data.source && <> • Source: {data.source}</>}
         </p>
         <RefreshButton refreshing={refreshing} onClick={() => void fetchData(true)} />
       </div>

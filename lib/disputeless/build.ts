@@ -1,5 +1,5 @@
 /**
- * Snapshot builder for the Disputeless scrapers. Source: public.disputeless_scrapper_logs
+ * Snapshot builder for the Disputeless scrapers. Source: disputeless_scrapper_logs (database/schema discovered, see db.ts)
  * (one row per MID per scrape attempt). Rolled up into the SAME response shapes the
  * Deposit Recon board uses, so the UI is shared.
  *
@@ -7,7 +7,7 @@
  *   status  : success / no_data → healthy · skipped → warning · failed → error
  *             (healthy but last run > 36h ago → stale)
  */
-import { disputelessQuery } from './db';
+import { disputelessQuery, getDisputelessSource, type Tables } from './db';
 import {
   GRID_DAYS, IDLE_DROP_HOURS, RUNS_PER_AGENT, STALE_HOURS,
   buildOverview, istKey, lastNDays, stripInternal, type InternalRun,
@@ -53,16 +53,19 @@ let cache: { at: number; snap: DisputelessSnapshot } | null = null;
 
 export async function getDisputelessSnapshot(refresh = false): Promise<DisputelessSnapshot> {
   if (!refresh && cache && Date.now() - cache.at < CACHE_TTL_MS) return cache.snap;
-  const res = await disputelessQuery<LogRow>(`
+  const res = await disputelessQuery<LogRow>((t) => `
     SELECT id, run_id, executed_at, attempt, org_id, org_name, beast_client_id, login_id,
            processor, mid_id, processor_mid, mid_name, status, login_outcome, login_detail,
            skip_reason, error_message, rows_exported, duration_seconds
-    FROM public.disputeless_scrapper_logs
+    FROM ${t.logs}
     WHERE executed_at >= now() - interval '45 days'
     ORDER BY executed_at ASC, id ASC
   `);
   const ref = await fetchReference();
   const snap = build(res.rows, new Date(), ref);
+  const source = (await getDisputelessSource()).label;
+  Object.assign(snap.overview, { source });
+  Object.assign(snap.scrapers, { source });
   cache = { at: Date.now(), snap };
   return snap;
 }
@@ -78,22 +81,22 @@ interface Reference {
 // NEVER select the *_enc secret columns of processor_login.
 async function fetchReference(): Promise<Reference> {
   const ref: Reference = { orgs: new Map(), mids: new Map(), logins: new Map(), cbs: new Map() };
-  const safe = async <T extends object>(sql: string): Promise<T[]> => {
+  const safe = async <T extends object>(sql: (t: Tables) => string): Promise<T[]> => {
     try { return (await disputelessQuery<T & Record<string, unknown>>(sql)).rows as T[]; }
     catch (e) { console.error('[disputeless] lookup failed:', e instanceof Error ? e.message : e); return []; }
   };
-  for (const o of await safe<{ id: string; name: string }>(`SELECT id::text, name FROM public.org`)) ref.orgs.set(o.id, o.name);
+  for (const o of await safe<{ id: string; name: string }>((t) => `SELECT id::text, name FROM ${t.org}`)) ref.orgs.set(o.id, o.name);
   for (const m of await safe<{ id: string; mid_number: string | null; processor_mid: string | null; descriptor: string | null; acquirer: string | null; status: string | null }>(
-    `SELECT id::text, mid_number, processor_mid, descriptor, acquirer, status FROM public.mid`))
+    (t) => `SELECT id::text, mid_number, processor_mid, descriptor, acquirer, status FROM ${t.mid}`))
     ref.mids.set(m.id, m);
   for (const l of await safe<{ id: string; portal_url: string | null; username: string | null; outcome: string | null; detail: string | null; checked: Date | null }>(
-    `SELECT id::text, portal_url, username, login_check_outcome AS outcome, login_check_detail AS detail, login_checked_at AS checked FROM public.processor_login`))
+    (t) => `SELECT id::text, portal_url, username, login_check_outcome AS outcome, login_check_detail AS detail, login_checked_at AS checked FROM ${t.login}`))
     ref.logins.set(l.id, l);
   for (const c of await safe<{ mid_id: string; n: string; max_cb: string | null; last_load: Date | null; l24: string; l7: string }>(
-    `SELECT mid_id::text, count(*) AS n, to_char(max(chargeback_date), 'YYYY-MM-DD') AS max_cb, max(loaded_at) AS last_load,
+    (t) => `SELECT mid_id::text, count(*) AS n, to_char(max(chargeback_date), 'YYYY-MM-DD') AS max_cb, max(loaded_at) AS last_load,
             count(*) FILTER (WHERE loaded_at > now() - interval '24 hours') AS l24,
             count(*) FILTER (WHERE loaded_at > now() - interval '7 days') AS l7
-     FROM public.raw_chargeback GROUP BY mid_id`))
+     FROM ${t.chargeback} GROUP BY mid_id`))
     ref.cbs.set(c.mid_id, { n: Number(c.n), max_cb: c.max_cb, last_load: c.last_load, l24: Number(c.l24), l7: Number(c.l7) });
   return ref;
 }
